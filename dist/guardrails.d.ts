@@ -19,6 +19,10 @@ export declare function withMeta(data: unknown, toolName: string, params: Record
         source: string;
         tool: string;
         site_url: string | undefined;
+        site_url_resolved?: {
+            source: string;
+            from?: string;
+        };
         parameters: Record<string, unknown>;
         note: string;
         presentation?: string;

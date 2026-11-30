@@ -7,6 +7,7 @@ const zod_1 = require("zod");
 const guardrails_js_1 = require("./guardrails.js");
 const tool_hints_js_1 = require("./tool-hints.js");
 const auth_js_1 = require("./auth.js");
+const property_resolver_js_1 = require("./property-resolver.js");
 const quick_wins_js_1 = require("./tools/quick-wins.js");
 const ctr_opportunities_js_1 = require("./tools/ctr-opportunities.js");
 const traffic_drops_js_1 = require("./tools/traffic-drops.js");
@@ -48,18 +49,24 @@ const genai_conversation_queries_js_1 = require("./tools/genai-conversation-quer
 const image_page_audit_js_1 = require("./tools/image-page-audit.js");
 const server = new mcp_js_1.McpServer({
     name: "gsc-mcp",
-    version: "2.9.1",
+    version: "2.10.0",
 });
 // Property pro Aufruf: Jedes Tool, das eine GSC-Property abfragt, bekommt den
 // optionalen Parameter `site_url`. Der Wrapper setzt ihn per withSiteUrl() fuer
 // die Dauer des Aufrufs, getConfig() liefert ihn dann ueberall als siteUrl.
 // Ausgenommen sind Tools ohne Property-Bezug: Indexing API (URL-basiert),
 // image_page_audit (holt Seiten direkt) und multi_site_dashboard (site_urls).
+// Seit v2.10.0 loest resolveProperty() Kurzformen und URLs aus den Argumenten selbst auf
+// (src/property-resolver.ts): "example.com/nl" -> "https://www.example.com/nl/", eine Seiten-URL
+// in url/filters ohne site_url -> die Property, zu der sie gehoert.
 const SITE_URL_PARAM = zod_1.z
     .string()
     .optional()
-    .describe("GSC property for this call, e.g. sc-domain:example.com or https://www.example.com/. " +
-    "Omit to use this instance's default property (GSC_SITE_URL). One of the configured service accounts must have access to it.");
+    .describe("GSC property for this call. Usually leave it out: if the call carries a page URL (url, a page filter, " +
+    "url_contains with a host), the server picks the matching property itself. A short form is enough, e.g. " +
+    "example.com/nl or example.org - the server maps it to the exact property (URL-prefix or sc-domain) one of " +
+    "the configured service accounts can see. Without any of this, the instance default (GSC_SITE_URL) applies. " +
+    "_meta.site_url names the property used.");
 const NO_PROPERTY_TOOLS = new Set([
     "multi_site_dashboard", "submit_url", "submit_batch", "indexing_status", "image_page_audit", "list_properties",
 ]);
@@ -72,7 +79,10 @@ server.registerTool = (name, config, handler) => {
     if (NO_PROPERTY_TOOLS.has(name))
         return registerToolOriginal(name, config, handler);
     const inputSchema = { ...(config.inputSchema ?? {}), site_url: SITE_URL_PARAM };
-    const wrapped = (args, extra) => (0, auth_js_1.withSiteUrl)(args?.site_url, () => (0, auth_js_1.runForProperty)((0, auth_js_1.currentSiteUrl)(), async () => handler(args, extra)));
+    const wrapped = async (args, extra) => {
+        const res = await (0, property_resolver_js_1.resolveProperty)(args?.site_url, args);
+        return (0, property_resolver_js_1.withResolution)(res, () => (0, auth_js_1.withSiteUrl)(res.siteUrl, () => (0, auth_js_1.runForProperty)((0, auth_js_1.currentSiteUrl)(), async () => handler(args, extra))));
+    };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return registerToolOriginal(name, { ...config, inputSchema }, wrapped);
 };
@@ -365,11 +375,14 @@ server.registerTool("generate_report", {
 server.registerTool("multi_site_dashboard", {
     description: (0, tool_hints_js_1.describe)("multi_site_dashboard", "Health check across multiple GSC properties in one view. Shows clicks, impressions, CTR, and position for each site with period comparison and health status. Agency essential."),
     inputSchema: {
-        site_urls: zod_1.z.array(zod_1.z.string()).optional().describe("Array of GSC property URLs. Falls back to GSC_SITE_URLS env var."),
+        site_urls: zod_1.z.array(zod_1.z.string()).optional().describe("Array of GSC properties; short forms like example.com/nl are mapped to the exact property. Falls back to GSC_SITE_URLS env var."),
         days: zod_1.z.number().default(28).describe("Number of days per period"),
     },
 }, async ({ site_urls, days }) => {
-    const results = await (0, multi_site_dashboard_js_1.multiSiteDashboard)(site_urls, days);
+    const resolved = site_urls
+        ? await Promise.all(site_urls.map(async (s) => (await (0, property_resolver_js_1.resolveProperty)(s, undefined)).siteUrl ?? s))
+        : undefined;
+    const results = await (0, multi_site_dashboard_js_1.multiSiteDashboard)(resolved, days);
     const wrapped = (0, guardrails_js_1.withMeta)(results, "multi_site_dashboard", { site_urls, days });
     return {
         content: [{ type: "text", text: JSON.stringify(wrapped, null, 2) }],

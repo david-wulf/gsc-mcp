@@ -9,6 +9,14 @@
  */
 
 import { currentSiteUrl } from "./auth.js";
+import { currentResolution } from "./property-resolver.js";
+
+/** Nennt in _meta, wenn der Server die Property selbst gewaehlt hat (Kurzform oder URL). */
+function resolvedMeta(): { site_url_resolved?: { source: string; from?: string } } {
+  const r = currentResolution();
+  if (!r || r.source === "explicit" || r.source === "default") return {};
+  return { site_url_resolved: { source: r.source, ...(r.from ? { from: r.from } : {}) } };
+}
 import { VISUAL_TOOLS, POSITION_TOOLS } from "./tool-hints.js";
 
 export const GUARDRAIL_SUFFIX =
@@ -35,6 +43,7 @@ export function withMeta(
     source: string;
     tool: string;
     site_url: string | undefined;
+    site_url_resolved?: { source: string; from?: string };
     parameters: Record<string, unknown>;
     note: string;
     presentation?: string;
@@ -47,6 +56,7 @@ export function withMeta(
       source,
       tool: toolName,
       site_url: currentSiteUrl(),
+      ...resolvedMeta(),
       parameters: params,
       note,
       ...(VISUAL_TOOLS.has(toolName) ? { presentation: VISUAL_SUFFIX.trim() } : {}),

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { withMeta } from "./guardrails.js";
 import { describe } from "./tool-hints.js";
 import { currentSiteUrl, listPropertiesPerAccount, runForProperty, withSiteUrl } from "./auth.js";
+import { resolveProperty, withResolution } from "./property-resolver.js";
 import { quickWins } from "./tools/quick-wins.js";
 import { ctrOpportunities } from "./tools/ctr-opportunities.js";
 import { trafficDrops } from "./tools/traffic-drops.js";
@@ -49,7 +50,7 @@ import { imagePageAudit } from "./tools/image-page-audit.js";
 
 const server = new McpServer({
   name: "gsc-mcp",
-  version: "2.9.1",
+  version: "2.10.0",
 });
 
 // Property pro Aufruf: Jedes Tool, das eine GSC-Property abfragt, bekommt den
@@ -57,12 +58,18 @@ const server = new McpServer({
 // die Dauer des Aufrufs, getConfig() liefert ihn dann ueberall als siteUrl.
 // Ausgenommen sind Tools ohne Property-Bezug: Indexing API (URL-basiert),
 // image_page_audit (holt Seiten direkt) und multi_site_dashboard (site_urls).
+// Seit v2.10.0 loest resolveProperty() Kurzformen und URLs aus den Argumenten selbst auf
+// (src/property-resolver.ts): "example.com/nl" -> "https://www.example.com/nl/", eine Seiten-URL
+// in url/filters ohne site_url -> die Property, zu der sie gehoert.
 const SITE_URL_PARAM = z
   .string()
   .optional()
   .describe(
-    "GSC property for this call, e.g. sc-domain:example.com or https://www.example.com/. " +
-    "Omit to use this instance's default property (GSC_SITE_URL). One of the configured service accounts must have access to it."
+    "GSC property for this call. Usually leave it out: if the call carries a page URL (url, a page filter, " +
+    "url_contains with a host), the server picks the matching property itself. A short form is enough, e.g. " +
+    "example.com/nl or example.org - the server maps it to the exact property (URL-prefix or sc-domain) one of " +
+    "the configured service accounts can see. Without any of this, the instance default (GSC_SITE_URL) applies. " +
+    "_meta.site_url names the property used."
   );
 const NO_PROPERTY_TOOLS = new Set([
   "multi_site_dashboard", "submit_url", "submit_batch", "indexing_status", "image_page_audit", "list_properties",
@@ -76,10 +83,14 @@ const registerToolOriginal = server.registerTool.bind(server);
 (server as { registerTool: unknown }).registerTool = (name: string, config: any, handler: any) => {
   if (NO_PROPERTY_TOOLS.has(name)) return registerToolOriginal(name, config, handler);
   const inputSchema = { ...(config.inputSchema ?? {}), site_url: SITE_URL_PARAM };
-  const wrapped = (args: { site_url?: string }, extra: unknown) =>
-    withSiteUrl(args?.site_url, () =>
-      runForProperty(currentSiteUrl(), async () => handler(args, extra))
+  const wrapped = async (args: { site_url?: string }, extra: unknown) => {
+    const res = await resolveProperty(args?.site_url, args);
+    return withResolution(res, () =>
+      withSiteUrl(res.siteUrl, () =>
+        runForProperty(currentSiteUrl(), async () => handler(args, extra))
+      )
     );
+  };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return registerToolOriginal(name, { ...config, inputSchema }, wrapped as any);
 };
@@ -456,12 +467,15 @@ server.registerTool(
   {
     description: describe("multi_site_dashboard", "Health check across multiple GSC properties in one view. Shows clicks, impressions, CTR, and position for each site with period comparison and health status. Agency essential."),
     inputSchema: {
-        site_urls: z.array(z.string()).optional().describe("Array of GSC property URLs. Falls back to GSC_SITE_URLS env var."),
+        site_urls: z.array(z.string()).optional().describe("Array of GSC properties; short forms like example.com/nl are mapped to the exact property. Falls back to GSC_SITE_URLS env var."),
         days: z.number().default(28).describe("Number of days per period"),
       },
   },
   async ({ site_urls, days }) => {
-      const results = await multiSiteDashboard(site_urls, days);
+      const resolved = site_urls
+        ? await Promise.all(site_urls.map(async (s) => (await resolveProperty(s, undefined)).siteUrl ?? s))
+        : undefined;
+      const results = await multiSiteDashboard(resolved, days);
       const wrapped = withMeta(results, "multi_site_dashboard", { site_urls, days });
       return {
         content: [{ type: "text", text: JSON.stringify(wrapped, null, 2) }],
