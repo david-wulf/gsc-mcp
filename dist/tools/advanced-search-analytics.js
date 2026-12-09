@@ -43,8 +43,15 @@ function sortAndPage(rows, orderBy = "clicks", orderDirection = "descending", st
     };
 }
 async function advancedSearchAnalytics(options = {}) {
-    const { days = 28, startDate: requestedStart, endDate: requestedEnd, dimensions = ["query"], filters = [], rowLimit = 100, startRow = 0, orderBy = "clicks", orderDirection = "descending", searchType = "web", dataState = "all", branded, devices = [], countries = [], } = options;
+    const { days = 28, startDate: requestedStart, endDate: requestedEnd, dimensions = ["query"], filters = [], rowLimit = 100, startRow = 0, orderBy = "clicks", orderDirection = "descending", searchType = "web", dataState = "all", branded, devices = [], countries = [], scope = "overall", } = options;
     (0, analytics_js_1.assertValidDimensions)(searchType, dimensions);
+    if (scope === "generativeAi") {
+        if (branded)
+            throw new Error("branded needs query data; scope generativeAi has none.");
+        (0, analytics_js_1.assertGenaiRequest)(searchType, dimensions, [...filters.map((f) => f.dimension), ...(devices.length ? ["device"] : []), ...(countries.length ? ["country"] : [])]);
+        if (orderBy === "position")
+            throw new Error("scope generativeAi returns no position; order by clicks, impressions or ctr.");
+    }
     const period = (0, analytics_js_1.resolveDateRange)(days, requestedStart, requestedEnd);
     if (branded && filters.some((f) => f.dimension === "brandedClassification")) {
         throw new Error("Use either branded or a brandedClassification filter, not both.");
@@ -74,6 +81,7 @@ async function advancedSearchAnalytics(options = {}) {
         type: searchType,
         dimensionFilterGroups,
         dataState,
+        scope,
     });
     const page = sortAndPage(rows, orderBy, orderDirection, startRow, rowLimit);
     return {
@@ -102,6 +110,10 @@ async function advancedSearchAnalytics(options = {}) {
                 windowNote: (0, analytics_js_1.brandedWindowNote)(period.startDate),
                 emptyResult: rows.length === 0,
             }
+            : null,
+        scope,
+        generativeAi: scope === "generativeAi"
+            ? { caveat: analytics_js_1.GENAI_CAVEAT, windowNote: (0, analytics_js_1.genaiWindowNote)(period.startDate), emptyResult: rows.length === 0 }
             : null,
     };
 }

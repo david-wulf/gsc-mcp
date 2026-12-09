@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports._testing = exports.AccountsExhaustedError = void 0;
+exports._testing = exports.AccountsExhaustedError = exports.PLATFORM_PREFIX = void 0;
 exports.parseServiceAccountJson = parseServiceAccountJson;
 exports.inlineAccountVars = inlineAccountVars;
 exports.hasServiceAccountSource = hasServiceAccountSource;
@@ -43,6 +43,7 @@ exports.setScopeProvider = setScopeProvider;
 exports.clientFor = clientFor;
 exports.withAccount = withAccount;
 exports.currentAccount = currentAccount;
+exports.toSiteEntry = toSiteEntry;
 exports.sitesOf = sitesOf;
 exports.accountsFor = accountsFor;
 exports.isPermissionError = isPermissionError;
@@ -169,11 +170,22 @@ function withAccount(account, fn) {
 function currentAccount() {
     return accountContext.getStore();
 }
+exports.PLATFORM_PREFIX = "sc-creator-profile:";
+/** Ein sites.list-Eintrag als SiteEntry; platformProperty kennt googleapis 176 noch nicht. */
+function toSiteEntry(e) {
+    const entry = { siteUrl: e.siteUrl, permissionLevel: e.permissionLevel ?? null };
+    const pp = e.platformProperty;
+    if (pp || entry.siteUrl?.startsWith(exports.PLATFORM_PREFIX)) {
+        entry.platform = pp?.platform ?? null;
+        entry.handle = pp?.handle ?? null;
+    }
+    return entry;
+}
 const defaultLister = async (account) => {
     const res = await clientFor(account).sites.list({});
     return (res.data.siteEntry ?? [])
         .filter((e) => Boolean(e.siteUrl))
-        .map((e) => ({ siteUrl: e.siteUrl, permissionLevel: e.permissionLevel ?? null }));
+        .map(toSiteEntry);
 };
 let siteLister = defaultLister;
 const SITES_TTL_MS = 10 * 60 * 1000;

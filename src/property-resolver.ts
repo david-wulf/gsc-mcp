@@ -11,7 +11,8 @@
 // Google (dessen Fehler nennt die Ursache), ohne jeden Hinweis gilt die Vorgabe GSC_SITE_URL.
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { allAccessibleSiteUrls } from "./auth.js";
+import { allAccessibleSites } from "./auth.js";
+import type { SiteEntry } from "./accounts.js";
 
 export type ResolutionSource =
   | "explicit" // site_url stimmte exakt mit einer Property ueberein
@@ -131,16 +132,51 @@ export function urlHintsFromArgs(args: unknown): string[] {
 // Property-Liste: alle Properties, die irgendein konfigurierter Account sieht
 // (allAccessibleSiteUrls, je Account 10 min zwischengespeichert in accounts.ts). Welcher Account
 // die gewaehlte Property dann abfragt, entscheidet wie bisher runForProperty().
-let testSites: string[] | undefined;
+let testSites: SiteEntry[] | undefined;
 
-export async function listPropertyUrls(): Promise<string[]> {
+export async function listPropertySites(): Promise<SiteEntry[]> {
   if (testSites) return testSites;
-  return allAccessibleSiteUrls();
+  return allAccessibleSites();
 }
 
-/** Nur fuer Tests: Property-Liste vorgeben bzw. Zwischenspeicher leeren. */
-export function setPropertyCacheForTests(sites: string[] | undefined): void {
-  testSites = sites;
+export async function listPropertyUrls(): Promise<string[]> {
+  return (await listPropertySites()).map((s) => s.siteUrl);
+}
+
+/** Nur fuer Tests: Property-Liste vorgeben (siteUrls oder ganze Eintraege) bzw. Zwischenspeicher leeren. */
+export function setPropertyCacheForTests(sites: Array<string | SiteEntry> | undefined): void {
+  testSites = sites?.map((x) => (typeof x === "string" ? { siteUrl: x, permissionLevel: null } : x));
+}
+
+const PLATFORM_ALIASES: Record<string, string> = {
+  youtube: "YOUTUBE", yt: "YOUTUBE",
+  instagram: "INSTAGRAM", insta: "INSTAGRAM", ig: "INSTAGRAM",
+  tiktok: "TIKTOK",
+  x: "X", twitter: "X",
+};
+
+/**
+ * Plattform-Properties (API-Update 2026-12, siteUrl "sc-creator-profile:..."): Kurzformen
+ * "youtube:@kanal", "youtube @kanal", "instagram/kanal" oder nur "@kanal" auf die Property
+ * abbilden, deren platformProperty.handle passt (gross/klein und "@" egal). Mit Plattform muss
+ * auch sie passen; nur "@kanal" muss eindeutig sein. Ohne "@" und ohne Plattform kein Treffer,
+ * damit eine Domain-Kurzform nie auf ein Profil faellt.
+ */
+export function pickPlatformProperty(given: string, sites: SiteEntry[]): string | undefined {
+  const m = given.trim().match(/^(?:([a-z]+)\s*[:/ ]\s*)?(@?)([^\s:/]+)$/i);
+  if (!m) return undefined;
+  const [, platRaw, at, handleRaw] = m;
+  const platform = platRaw ? PLATFORM_ALIASES[platRaw.toLowerCase()] : undefined;
+  if (platRaw && !platform) return undefined;
+  if (!platform && !at) return undefined;
+  const handle = handleRaw.replace(/^@/, "").toLowerCase();
+  const hits = sites.filter(
+    (s) =>
+      s.platform &&
+      (s.handle ?? "").replace(/^@/, "").toLowerCase() === handle &&
+      (!platform || s.platform === platform)
+  );
+  return hits.length === 1 ? hits[0].siteUrl : undefined;
 }
 
 /**
@@ -152,15 +188,18 @@ export async function resolveProperty(siteUrl: string | undefined, args: unknown
   const hints = given ? [] : urlHintsFromArgs(args);
   if (!given && hints.length === 0) return { siteUrl: undefined, source: "default" };
 
-  let sites: string[];
+  let entries: SiteEntry[];
   try {
-    sites = await listPropertyUrls();
+    entries = await listPropertySites();
   } catch {
     return given ? { siteUrl: given, source: "passthrough", from: given } : { siteUrl: undefined, source: "default" };
   }
 
+  const sites = entries.map((e) => e.siteUrl);
   if (given) {
     if (sites.includes(given)) return { siteUrl: given, source: "explicit" };
+    const platformPick = pickPlatformProperty(given, entries);
+    if (platformPick) return { siteUrl: platformPick, source: "shorthand", from: given };
     const picked = pickProperty(given, sites, true);
     return picked
       ? { siteUrl: picked, source: "shorthand", from: given }

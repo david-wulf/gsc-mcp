@@ -40,6 +40,7 @@ exports.getConfig = getConfig;
 exports.getSearchConsoleClient = getSearchConsoleClient;
 exports.runForProperty = runForProperty;
 exports.listPropertiesPerAccount = listPropertiesPerAccount;
+exports.allAccessibleSites = allAccessibleSites;
 exports.allAccessibleSiteUrls = allAccessibleSiteUrls;
 const googleapis_1 = require("googleapis");
 const fs = __importStar(require("fs"));
@@ -161,7 +162,7 @@ async function listPropertiesPerAccount() {
                 preference: 1,
                 properties: (res.data.siteEntry ?? [])
                     .filter((e) => Boolean(e.siteUrl))
-                    .map((e) => ({ siteUrl: e.siteUrl, permissionLevel: e.permissionLevel ?? null })),
+                    .map(accounts_js_1.toSiteEntry),
                 error: null,
             }];
     }
@@ -176,13 +177,25 @@ async function listPropertiesPerAccount() {
         }
     }));
 }
-/** Alle Properties, die irgendein konfigurierter Account sieht (zwischengespeichert). */
-async function allAccessibleSiteUrls() {
+/** Alle Properties, die irgendein konfigurierter Account sieht (zwischengespeichert), je siteUrl einmal. */
+async function allAccessibleSites() {
+    let all;
     if (getAuthMode() === "oauth") {
         const sc = await getSearchConsoleClient();
         const res = await sc.sites.list({});
-        return (res.data.siteEntry ?? []).map((e) => e.siteUrl).filter((u) => Boolean(u));
+        all = (res.data.siteEntry ?? []).filter((e) => Boolean(e.siteUrl)).map(accounts_js_1.toSiteEntry);
     }
-    const lists = await Promise.all((0, accounts_js_1.getServiceAccounts)().map((acc) => (0, accounts_js_1.sitesOf)(acc).catch(() => [])));
-    return [...new Set(lists.flat().map((s) => s.siteUrl))];
+    else {
+        const lists = await Promise.all((0, accounts_js_1.getServiceAccounts)().map((acc) => (0, accounts_js_1.sitesOf)(acc).catch(() => [])));
+        all = lists.flat();
+    }
+    const seen = new Map();
+    for (const s of all)
+        if (!seen.has(s.siteUrl))
+            seen.set(s.siteUrl, s);
+    return [...seen.values()];
+}
+/** Alle Properties, die irgendein konfigurierter Account sieht (zwischengespeichert). */
+async function allAccessibleSiteUrls() {
+    return (await allAccessibleSites()).map((s) => s.siteUrl);
 }

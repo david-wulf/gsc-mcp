@@ -93,9 +93,65 @@ export interface QueryParams {
    * dashboard; "final" returns finalised data only.
    */
   dataState?: DataState;
+  /**
+   * Performance scope (API update 2026-12): "overall" (API default) or
+   * "generativeAi" = only AI Overviews, AI Mode and Discover's generative AI
+   * features. Only on GENAI_SURFACES, without query/searchAppearance/
+   * brandedClassification, and the API returns no position.
+   */
+  scope?: PerformanceScope;
 }
 
 export type DataState = "final" | "all";
+
+/**
+ * Generative AI scope (Search Analytics API update 2026-12, parameter `scope`).
+ * Matches the "Search / Discover generative AI performance" reports: clicks,
+ * impressions and CTR from AI Overviews, AI Mode and Discover's AI features.
+ * No query-level rows and no average position. Data from 2026-05-18.
+ */
+export type PerformanceScope = "overall" | "generativeAi";
+export const GENAI_DATA_START = "2026-05-18";
+export const GENAI_SURFACES = ["web", "webMultimodal", "discover"] as const;
+export type GenaiSurface = (typeof GENAI_SURFACES)[number];
+/** Dimensions the generative AI report offers; the surface's own limits apply on top (Discover: no device). */
+export const GENAI_DIMENSIONS = ["page", "country", "device", "date"];
+
+export const GENAI_CAVEAT =
+  `scope=generativeAi counts only clicks and impressions from generative AI features (AI Overviews, AI Mode, ` +
+  `Discover's AI features), from ${GENAI_DATA_START}. There is no query breakdown and no average position. ` +
+  "A property or window without AI impressions returns no rows: zero rows means no AI impressions, not an error.";
+
+export function genaiWindowNote(startDate: string): string | null {
+  return startDate < GENAI_DATA_START
+    ? `The window starts ${startDate}, before generative AI data exists (${GENAI_DATA_START}). ` +
+        `Days before ${GENAI_DATA_START} count as zero in the AI figures, so AI shares over this window are understated.`
+    : null;
+}
+
+/**
+ * Validates a generative AI request before it reaches the API: surface, dimensions
+ * and filter dimensions. Throws a descriptive error instead of an opaque 400.
+ */
+export function assertGenaiRequest(
+  searchType: SearchType,
+  dimensions: string[],
+  filterDimensions: string[] = []
+): void {
+  if (!(GENAI_SURFACES as readonly string[]).includes(searchType)) {
+    throw new Error(
+      `scope "generativeAi" exists only for surfaces [${GENAI_SURFACES.join(", ")}], not "${searchType}".`
+    );
+  }
+  const allowed = GENAI_DIMENSIONS.filter((d) => ALLOWED_DIMENSIONS[searchType].includes(d));
+  const bad = [...new Set([...dimensions, ...filterDimensions])].filter((d) => !allowed.includes(d));
+  if (bad.length > 0) {
+    throw new Error(
+      `scope "generativeAi" on "${searchType}" supports only [${allowed.join(", ")}] as dimensions and filters; ` +
+        `not [${bad.join(", ")}]. Google offers no query-level generative AI data.`
+    );
+  }
+}
 
 export interface DimensionFilter {
   dimension: string;
@@ -490,7 +546,10 @@ export async function fetchAllRows(params: QueryParams): Promise<SearchAnalytics
         rowLimit: pageSize,
         startRow,
         dataState: params.dataState ?? "all",
-      },
+        // googleapis 176 predates `scope` (API update 2026-12). Sent only for
+        // generativeAi, so every other request stays byte-identical.
+        ...(params.scope === "generativeAi" ? { scope: "generativeAi" } : {}),
+      } as Record<string, unknown>,
     });
 
     const rows = response.data.rows;

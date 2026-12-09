@@ -66,8 +66,34 @@ export interface QueryParams {
      * dashboard; "final" returns finalised data only.
      */
     dataState?: DataState;
+    /**
+     * Performance scope (API update 2026-12): "overall" (API default) or
+     * "generativeAi" = only AI Overviews, AI Mode and Discover's generative AI
+     * features. Only on GENAI_SURFACES, without query/searchAppearance/
+     * brandedClassification, and the API returns no position.
+     */
+    scope?: PerformanceScope;
 }
 export type DataState = "final" | "all";
+/**
+ * Generative AI scope (Search Analytics API update 2026-12, parameter `scope`).
+ * Matches the "Search / Discover generative AI performance" reports: clicks,
+ * impressions and CTR from AI Overviews, AI Mode and Discover's AI features.
+ * No query-level rows and no average position. Data from 2026-05-18.
+ */
+export type PerformanceScope = "overall" | "generativeAi";
+export declare const GENAI_DATA_START = "2026-05-18";
+export declare const GENAI_SURFACES: readonly ["web", "webMultimodal", "discover"];
+export type GenaiSurface = (typeof GENAI_SURFACES)[number];
+/** Dimensions the generative AI report offers; the surface's own limits apply on top (Discover: no device). */
+export declare const GENAI_DIMENSIONS: string[];
+export declare const GENAI_CAVEAT: string;
+export declare function genaiWindowNote(startDate: string): string | null;
+/**
+ * Validates a generative AI request before it reaches the API: surface, dimensions
+ * and filter dimensions. Throws a descriptive error instead of an opaque 400.
+ */
+export declare function assertGenaiRequest(searchType: SearchType, dimensions: string[], filterDimensions?: string[]): void;
 export interface DimensionFilter {
     dimension: string;
     operator: string;

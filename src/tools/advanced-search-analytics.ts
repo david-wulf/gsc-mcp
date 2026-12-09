@@ -12,6 +12,10 @@ import {
   deviceCountryLists,
   FilterList,
   normaliseFilters,
+  PerformanceScope,
+  assertGenaiRequest,
+  GENAI_CAVEAT,
+  genaiWindowNote,
 } from "../analytics.js";
 
 interface Filter {
@@ -58,6 +62,10 @@ interface AdvancedSearchResult {
   filterListsApplied: FilterList[];
   searchType: string;
   branded: BrandedInfo | null;
+  /** overall (default) or generativeAi. */
+  scope: PerformanceScope;
+  /** Set for scope generativeAi. */
+  generativeAi: { caveat: string; windowNote: string | null; emptyResult: boolean } | null;
 }
 
 export interface AdvancedSearchOptions {
@@ -78,6 +86,8 @@ export interface AdvancedSearchOptions {
   devices?: string[];
   /** Several countries in one request (filterLists), ISO alpha-3. */
   countries?: string[];
+  /** overall (default) or generativeAi (AI Overviews, AI Mode, Discover AI). */
+  scope?: PerformanceScope;
 }
 
 export interface Page {
@@ -154,9 +164,19 @@ export async function advancedSearchAnalytics(
     branded,
     devices = [],
     countries = [],
+    scope = "overall",
   } = options;
 
   assertValidDimensions(searchType, dimensions);
+  if (scope === "generativeAi") {
+    if (branded) throw new Error("branded needs query data; scope generativeAi has none.");
+    assertGenaiRequest(
+      searchType,
+      dimensions,
+      [...filters.map((f) => f.dimension), ...(devices.length ? ["device"] : []), ...(countries.length ? ["country"] : [])]
+    );
+    if (orderBy === "position") throw new Error("scope generativeAi returns no position; order by clicks, impressions or ctr.");
+  }
 
   const period = resolveDateRange(days, requestedStart, requestedEnd);
 
@@ -197,6 +217,7 @@ export async function advancedSearchAnalytics(
     type: searchType,
     dimensionFilterGroups,
     dataState,
+    scope,
   });
 
   const page = sortAndPage(rows, orderBy, orderDirection, startRow, rowLimit);
@@ -228,5 +249,10 @@ export async function advancedSearchAnalytics(
           emptyResult: rows.length === 0,
         }
       : null,
+    scope,
+    generativeAi:
+      scope === "generativeAi"
+        ? { caveat: GENAI_CAVEAT, windowNote: genaiWindowNote(period.startDate), emptyResult: rows.length === 0 }
+        : null,
   };
 }

@@ -32,5 +32,7 @@ export interface AccountProperties {
 }
 /** Je Account die Properties aus sites.list (frisch abgerufen). Nur client_email, nie Schluessel. */
 export declare function listPropertiesPerAccount(): Promise<AccountProperties[]>;
+/** Alle Properties, die irgendein konfigurierter Account sieht (zwischengespeichert), je siteUrl einmal. */
+export declare function allAccessibleSites(): Promise<SiteEntry[]>;
 /** Alle Properties, die irgendein konfigurierter Account sieht (zwischengespeichert). */
 export declare function allAccessibleSiteUrls(): Promise<string[]>;

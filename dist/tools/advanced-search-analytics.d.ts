@@ -1,4 +1,4 @@
-import { SearchAnalyticsRow, SearchType, DataState, BrandedChoice, FilterList } from "../analytics.js";
+import { SearchAnalyticsRow, SearchType, DataState, BrandedChoice, FilterList, PerformanceScope } from "../analytics.js";
 interface Filter {
     dimension: string;
     operator: string;
@@ -43,6 +43,14 @@ interface AdvancedSearchResult {
     filterListsApplied: FilterList[];
     searchType: string;
     branded: BrandedInfo | null;
+    /** overall (default) or generativeAi. */
+    scope: PerformanceScope;
+    /** Set for scope generativeAi. */
+    generativeAi: {
+        caveat: string;
+        windowNote: string | null;
+        emptyResult: boolean;
+    } | null;
 }
 export interface AdvancedSearchOptions {
     days?: number;
@@ -62,6 +70,8 @@ export interface AdvancedSearchOptions {
     devices?: string[];
     /** Several countries in one request (filterLists), ISO alpha-3. */
     countries?: string[];
+    /** overall (default) or generativeAi (AI Overviews, AI Mode, Discover AI). */
+    scope?: PerformanceScope;
 }
 export interface Page {
     rows: SearchAnalyticsRow[];

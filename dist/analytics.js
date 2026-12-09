@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DEVICES = exports.STUDY_CTR_BY_POSITION = exports.BRANDED_CAVEAT = exports.BRANDED_VALUES = exports.BRANDED_DATA_START = exports.ALLOWED_DIMENSIONS = void 0;
+exports.DEVICES = exports.STUDY_CTR_BY_POSITION = exports.GENAI_CAVEAT = exports.GENAI_DIMENSIONS = exports.GENAI_SURFACES = exports.GENAI_DATA_START = exports.BRANDED_CAVEAT = exports.BRANDED_VALUES = exports.BRANDED_DATA_START = exports.ALLOWED_DIMENSIONS = void 0;
+exports.genaiWindowNote = genaiWindowNote;
+exports.assertGenaiRequest = assertGenaiRequest;
 exports.brandedFilter = brandedFilter;
 exports.normaliseFilters = normaliseFilters;
 exports.deviceCountryLists = deviceCountryLists;
@@ -49,6 +51,34 @@ exports.BRANDED_CAVEAT = `brandedClassification is Google's own classification, 
     "and only for eligible properties (top-level, enough query volume). Ineligible properties return " +
     "no rows: zero rows means not classified, not zero brand traffic. Queries hidden for privacy " +
     "(anonymized) are not in the query rows, so branded + non-branded can be lower than the property total.";
+exports.GENAI_DATA_START = "2026-05-18";
+exports.GENAI_SURFACES = ["web", "webMultimodal", "discover"];
+/** Dimensions the generative AI report offers; the surface's own limits apply on top (Discover: no device). */
+exports.GENAI_DIMENSIONS = ["page", "country", "device", "date"];
+exports.GENAI_CAVEAT = `scope=generativeAi counts only clicks and impressions from generative AI features (AI Overviews, AI Mode, ` +
+    `Discover's AI features), from ${exports.GENAI_DATA_START}. There is no query breakdown and no average position. ` +
+    "A property or window without AI impressions returns no rows: zero rows means no AI impressions, not an error.";
+function genaiWindowNote(startDate) {
+    return startDate < exports.GENAI_DATA_START
+        ? `The window starts ${startDate}, before generative AI data exists (${exports.GENAI_DATA_START}). ` +
+            `Days before ${exports.GENAI_DATA_START} count as zero in the AI figures, so AI shares over this window are understated.`
+        : null;
+}
+/**
+ * Validates a generative AI request before it reaches the API: surface, dimensions
+ * and filter dimensions. Throws a descriptive error instead of an opaque 400.
+ */
+function assertGenaiRequest(searchType, dimensions, filterDimensions = []) {
+    if (!exports.GENAI_SURFACES.includes(searchType)) {
+        throw new Error(`scope "generativeAi" exists only for surfaces [${exports.GENAI_SURFACES.join(", ")}], not "${searchType}".`);
+    }
+    const allowed = exports.GENAI_DIMENSIONS.filter((d) => exports.ALLOWED_DIMENSIONS[searchType].includes(d));
+    const bad = [...new Set([...dimensions, ...filterDimensions])].filter((d) => !allowed.includes(d));
+    if (bad.length > 0) {
+        throw new Error(`scope "generativeAi" on "${searchType}" supports only [${allowed.join(", ")}] as dimensions and filters; ` +
+            `not [${bad.join(", ")}]. Google offers no query-level generative AI data.`);
+    }
+}
 /** Filter for one side of the brand split; undefined means both sides. */
 function brandedFilter(branded) {
     if (!branded)
@@ -347,6 +377,9 @@ async function fetchAllRows(params) {
                 rowLimit: pageSize,
                 startRow,
                 dataState: params.dataState ?? "all",
+                // googleapis 176 predates `scope` (API update 2026-12). Sent only for
+                // generativeAi, so every other request stays byte-identical.
+                ...(params.scope === "generativeAi" ? { scope: "generativeAi" } : {}),
             },
         });
         const rows = response.data.rows;

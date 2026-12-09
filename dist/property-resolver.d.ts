@@ -1,3 +1,4 @@
+import type { SiteEntry } from "./accounts.js";
 export type ResolutionSource = "explicit" | "shorthand" | "url" | "passthrough" | "default";
 export interface Resolution {
     siteUrl: string | undefined;
@@ -33,9 +34,18 @@ export declare function pickProperty(target: string, properties: string[], hostF
  * Reine Pfade ("/ratgeber/") zaehlen nicht - sie sagen nichts ueber die Property.
  */
 export declare function urlHintsFromArgs(args: unknown): string[];
+export declare function listPropertySites(): Promise<SiteEntry[]>;
 export declare function listPropertyUrls(): Promise<string[]>;
-/** Nur fuer Tests: Property-Liste vorgeben bzw. Zwischenspeicher leeren. */
-export declare function setPropertyCacheForTests(sites: string[] | undefined): void;
+/** Nur fuer Tests: Property-Liste vorgeben (siteUrls oder ganze Eintraege) bzw. Zwischenspeicher leeren. */
+export declare function setPropertyCacheForTests(sites: Array<string | SiteEntry> | undefined): void;
+/**
+ * Plattform-Properties (API-Update 2026-12, siteUrl "sc-creator-profile:..."): Kurzformen
+ * "youtube:@kanal", "youtube @kanal", "instagram/kanal" oder nur "@kanal" auf die Property
+ * abbilden, deren platformProperty.handle passt (gross/klein und "@" egal). Mit Plattform muss
+ * auch sie passen; nur "@kanal" muss eindeutig sein. Ohne "@" und ohne Plattform kein Treffer,
+ * damit eine Domain-Kurzform nie auf ein Profil faellt.
+ */
+export declare function pickPlatformProperty(given: string, sites: SiteEntry[]): string | undefined;
 /**
  * Bestimmt die Property eines Aufrufs. Wirft nie: Kann die Liste nicht geladen werden, geht
  * `site_url` unveraendert weiter und ohne `site_url` gilt die Vorgabe - wie vor dieser Stufe.

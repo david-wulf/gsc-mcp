@@ -16,8 +16,10 @@ exports.currentResolution = currentResolution;
 exports.parseTarget = parseTarget;
 exports.pickProperty = pickProperty;
 exports.urlHintsFromArgs = urlHintsFromArgs;
+exports.listPropertySites = listPropertySites;
 exports.listPropertyUrls = listPropertyUrls;
 exports.setPropertyCacheForTests = setPropertyCacheForTests;
+exports.pickPlatformProperty = pickPlatformProperty;
 exports.resolveProperty = resolveProperty;
 const node_async_hooks_1 = require("node:async_hooks");
 const auth_js_1 = require("./auth.js");
@@ -122,14 +124,46 @@ function urlHintsFromArgs(args) {
 // (allAccessibleSiteUrls, je Account 10 min zwischengespeichert in accounts.ts). Welcher Account
 // die gewaehlte Property dann abfragt, entscheidet wie bisher runForProperty().
 let testSites;
-async function listPropertyUrls() {
+async function listPropertySites() {
     if (testSites)
         return testSites;
-    return (0, auth_js_1.allAccessibleSiteUrls)();
+    return (0, auth_js_1.allAccessibleSites)();
 }
-/** Nur fuer Tests: Property-Liste vorgeben bzw. Zwischenspeicher leeren. */
+async function listPropertyUrls() {
+    return (await listPropertySites()).map((s) => s.siteUrl);
+}
+/** Nur fuer Tests: Property-Liste vorgeben (siteUrls oder ganze Eintraege) bzw. Zwischenspeicher leeren. */
 function setPropertyCacheForTests(sites) {
-    testSites = sites;
+    testSites = sites?.map((x) => (typeof x === "string" ? { siteUrl: x, permissionLevel: null } : x));
+}
+const PLATFORM_ALIASES = {
+    youtube: "YOUTUBE", yt: "YOUTUBE",
+    instagram: "INSTAGRAM", insta: "INSTAGRAM", ig: "INSTAGRAM",
+    tiktok: "TIKTOK",
+    x: "X", twitter: "X",
+};
+/**
+ * Plattform-Properties (API-Update 2026-12, siteUrl "sc-creator-profile:..."): Kurzformen
+ * "youtube:@kanal", "youtube @kanal", "instagram/kanal" oder nur "@kanal" auf die Property
+ * abbilden, deren platformProperty.handle passt (gross/klein und "@" egal). Mit Plattform muss
+ * auch sie passen; nur "@kanal" muss eindeutig sein. Ohne "@" und ohne Plattform kein Treffer,
+ * damit eine Domain-Kurzform nie auf ein Profil faellt.
+ */
+function pickPlatformProperty(given, sites) {
+    const m = given.trim().match(/^(?:([a-z]+)\s*[:/ ]\s*)?(@?)([^\s:/]+)$/i);
+    if (!m)
+        return undefined;
+    const [, platRaw, at, handleRaw] = m;
+    const platform = platRaw ? PLATFORM_ALIASES[platRaw.toLowerCase()] : undefined;
+    if (platRaw && !platform)
+        return undefined;
+    if (!platform && !at)
+        return undefined;
+    const handle = handleRaw.replace(/^@/, "").toLowerCase();
+    const hits = sites.filter((s) => s.platform &&
+        (s.handle ?? "").replace(/^@/, "").toLowerCase() === handle &&
+        (!platform || s.platform === platform));
+    return hits.length === 1 ? hits[0].siteUrl : undefined;
 }
 /**
  * Bestimmt die Property eines Aufrufs. Wirft nie: Kann die Liste nicht geladen werden, geht
@@ -140,16 +174,20 @@ async function resolveProperty(siteUrl, args) {
     const hints = given ? [] : urlHintsFromArgs(args);
     if (!given && hints.length === 0)
         return { siteUrl: undefined, source: "default" };
-    let sites;
+    let entries;
     try {
-        sites = await listPropertyUrls();
+        entries = await listPropertySites();
     }
     catch {
         return given ? { siteUrl: given, source: "passthrough", from: given } : { siteUrl: undefined, source: "default" };
     }
+    const sites = entries.map((e) => e.siteUrl);
     if (given) {
         if (sites.includes(given))
             return { siteUrl: given, source: "explicit" };
+        const platformPick = pickPlatformProperty(given, entries);
+        if (platformPick)
+            return { siteUrl: platformPick, source: "shorthand", from: given };
         const picked = pickProperty(given, sites, true);
         return picked
             ? { siteUrl: picked, source: "shorthand", from: given }

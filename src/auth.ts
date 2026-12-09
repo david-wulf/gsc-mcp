@@ -15,6 +15,7 @@ import {
   shortReason,
   sitesOf,
   type SiteEntry,
+  toSiteEntry,
 } from "./accounts.js";
 
 let cachedOAuthClient: searchconsole_v1.Searchconsole | null = null;
@@ -160,7 +161,7 @@ export async function listPropertiesPerAccount(): Promise<AccountProperties[]> {
       preference: 1,
       properties: (res.data.siteEntry ?? [])
         .filter((e) => Boolean(e.siteUrl))
-        .map((e) => ({ siteUrl: e.siteUrl as string, permissionLevel: e.permissionLevel ?? null })),
+        .map(toSiteEntry),
       error: null,
     }];
   }
@@ -175,13 +176,23 @@ export async function listPropertiesPerAccount(): Promise<AccountProperties[]> {
   }));
 }
 
-/** Alle Properties, die irgendein konfigurierter Account sieht (zwischengespeichert). */
-export async function allAccessibleSiteUrls(): Promise<string[]> {
+/** Alle Properties, die irgendein konfigurierter Account sieht (zwischengespeichert), je siteUrl einmal. */
+export async function allAccessibleSites(): Promise<SiteEntry[]> {
+  let all: SiteEntry[];
   if (getAuthMode() === "oauth") {
     const sc = await getSearchConsoleClient();
     const res = await sc.sites.list({});
-    return (res.data.siteEntry ?? []).map((e) => e.siteUrl).filter((u): u is string => Boolean(u));
+    all = (res.data.siteEntry ?? []).filter((e) => Boolean(e.siteUrl)).map(toSiteEntry);
+  } else {
+    const lists = await Promise.all(getServiceAccounts().map((acc) => sitesOf(acc).catch(() => [] as SiteEntry[])));
+    all = lists.flat();
   }
-  const lists = await Promise.all(getServiceAccounts().map((acc) => sitesOf(acc).catch(() => [])));
-  return [...new Set(lists.flat().map((s) => s.siteUrl))];
+  const seen = new Map<string, SiteEntry>();
+  for (const s of all) if (!seen.has(s.siteUrl)) seen.set(s.siteUrl, s);
+  return [...seen.values()];
+}
+
+/** Alle Properties, die irgendein konfigurierter Account sieht (zwischengespeichert). */
+export async function allAccessibleSiteUrls(): Promise<string[]> {
+  return (await allAccessibleSites()).map((s) => s.siteUrl);
 }

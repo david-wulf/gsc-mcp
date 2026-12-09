@@ -14,7 +14,7 @@
 
 An MCP server for Google Search Console that lets you ask Claude questions about your search data and get real answers. Not raw API rows. Actual analysis.
 
-36 tools. OAuth or service account. Free and open source. Runs on your machine: your data goes straight from this computer to Google, and nothing passes through anyone else's servers.
+37 tools. OAuth or service account. Free and open source. Runs on your machine: your data goes straight from this computer to Google, and nothing passes through anyone else's servers.
 
 > **This is a fork.** It tracks [Suganthan-Mohanadasan/Suganthans-GSC-MCP](https://github.com/Suganthan-Mohanadasan/Suganthans-GSC-MCP) and currently sits on upstream v2.5.1. On top of that it adds four tools (`discover_analysis`, `image_analysis`, `search_appearance`, `query_count`), a dimension guard that rejects illegal search-type/dimension combinations before the API returns an opaque 400, optional device and country filters on the core analysis tools, CTR benchmarking against the property's own measured click curve instead of a third-party study table, and service-account keys read from a secret manager rather than a file on disk. Fork version 2.6.0. Everything below that is not marked as fork-only comes from upstream.
 
@@ -187,9 +187,9 @@ You can also point a single call at any property your credentials can see withou
 
 Exact windows and long lists (fork change): `advanced_search_analytics` and `query_count` take an optional `start_date`/`end_date` pair (YYYY-MM-DD, both inclusive) that replaces `days`, so a calendar month is one call instead of "the last N days". `advanced_search_analytics` returns at most 500 rows per call but no longer drops the rest: the response carries `totalRows`, `hasMore` and `nextStartRow`, and calling again with `start_row` reads the next page of the same sorted list (ties are broken on the row keys, so pages never overlap). It also takes `data_state` (`all`, the default, or `final`). Example, the top 1,000 non-brand queries of October: `start_date: 2026-10-01, end_date: 2026-10-31, dimensions: [query], filters: [{dimension: query, operator: excludingRegex, expression: "brand|brnd"}], row_limit: 500`, then the same call with `start_row: 500`.
 
-## All 36 tools
+## All 37 tools
 
-### Only in this fork (7)
+### Only in this fork (8)
 
 | Tool | What it answers |
 |---|---|
@@ -198,6 +198,7 @@ Exact windows and long lists (fork change): `advanced_search_analytics` and `que
 | `search_appearance` | Which rich-result types does the site win, and what do they earn? Breaks performance down by `searchAppearance`, which the API only allows as the sole grouping dimension — the guard enforces that instead of letting the call fail |
 | `query_count` | How many distinct keywords does the site rank for, and is that number growing? Counts unique queries, optionally scoped to a URL, sliced over time, or bucketed by position band |
 | `branded_analysis` | How much search traffic comes from people who already know the brand? Splits clicks, impressions, CTR and position into branded and non-branded using Google's own `brandedClassification` (API update 2026-11; data from 2026-02-21, eligible top-level properties only), with shares, the unclassified remainder, a prior-period change, an optional day/week/month series and the top queries per side |
+| `genai_performance` | How much traffic comes from Google's generative AI features? Reads the Search Analytics `scope=generativeAi` (API update 2026-12; data from 2026-05-18): clicks, impressions and CTR from AI Overviews, AI Mode and Discover's AI features, set against the overall figures of the same surface (AI share), with a prior-period change, an optional day/week/month series and splits by page, country and device. No query breakdown and no position, because the API has none for this scope. `advanced_search_analytics` takes the same `scope` for raw cuts |
 | `indexing_status` | Has this URL been notified through the Indexing API, and when? Read-only (`urlNotifications.getMetadata`); it also proves, without submitting anything, that a configured account owns a property covering the URL and the Indexing API is enabled |
 | `list_properties` | Which properties can each configured service account see, with which permission level, and in which order are the accounts tried? Client e-mails only, never key data. The first stop when a property answers with a permission error |
 
@@ -294,6 +295,8 @@ Step-by-step setup with screenshots, use cases, and examples:
 **[suganthan.com/blog/google-search-console-mcp-server/](https://suganthan.com/blog/google-search-console-mcp-server/)**
 
 ## Changelog
+
+**v2.11.0 (fork)** Search Analytics API update 2026-12. New tool `genai_performance` and a `scope` parameter on `advanced_search_analytics` (`overall` default, `generativeAi`): clicks, impressions and CTR from AI Overviews, AI Mode and Discover's AI features, from 2026-05-18, on the surfaces web, webMultimodal and discover. A guard rejects what the scope cannot answer (query, searchAppearance, brandedClassification, position, other surfaces) before the request. Platform properties (YouTube, Instagram, TikTok, X; site URLs `sc-creator-profile:…`): `list_properties` shows their platform and handle, and `site_url` accepts the exact URL or a handle such as `youtube:@channel`.
 
 **v2.10.0 (fork)** Automatic property choice. `site_url` no longer has to match Google's spelling: a short form such as `example.com/nl` or `example.org` is mapped to the exact property the credentials can see (`https://www.example.com/nl/`, `sc-domain:example.org`), and an inaccessible URL-prefix spelling falls back to the domain property that covers it. Without `site_url`, a page URL in the call (`url`, a `page` filter, `url_contains` with a host) selects the property it belongs to; the most specific one wins (URL-prefix before domain, longer prefix before shorter). Anything that cannot be matched behaves as before: an unknown `site_url` goes to Google unchanged, no hint means the instance default. The property list is every property any configured service account sees (`sites.list`, cached per account for ten minutes); which account then queries it is decided as before. `_meta.site_url_resolved` says when the server chose (`shorthand` or `url`, with the input it used). `multi_site_dashboard` maps short forms in `site_urls` the same way.
 

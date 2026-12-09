@@ -35,7 +35,17 @@ export declare function currentAccount(): GscAccount | undefined;
 export interface SiteEntry {
     siteUrl: string;
     permissionLevel: string | null;
+    /** Plattform-Property (API-Update 2026-12, siteUrl beginnt mit sc-creator-profile:): YOUTUBE, INSTAGRAM, TIKTOK, X. */
+    platform?: string | null;
+    /** Profil-Handle der Plattform-Property, sofern Google ihn liefert. */
+    handle?: string | null;
 }
+export declare const PLATFORM_PREFIX = "sc-creator-profile:";
+/** Ein sites.list-Eintrag als SiteEntry; platformProperty kennt googleapis 176 noch nicht. */
+export declare function toSiteEntry(e: {
+    siteUrl?: string | null;
+    permissionLevel?: string | null;
+}): SiteEntry;
 type SiteLister = (account: GscAccount) => Promise<SiteEntry[]>;
 export declare function sitesOf(account: GscAccount, fresh?: boolean): Promise<SiteEntry[]>;
 /**

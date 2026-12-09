@@ -161,6 +161,23 @@ export function currentAccount(): GscAccount | undefined {
 export interface SiteEntry {
   siteUrl: string;
   permissionLevel: string | null;
+  /** Plattform-Property (API-Update 2026-12, siteUrl beginnt mit sc-creator-profile:): YOUTUBE, INSTAGRAM, TIKTOK, X. */
+  platform?: string | null;
+  /** Profil-Handle der Plattform-Property, sofern Google ihn liefert. */
+  handle?: string | null;
+}
+
+export const PLATFORM_PREFIX = "sc-creator-profile:";
+
+/** Ein sites.list-Eintrag als SiteEntry; platformProperty kennt googleapis 176 noch nicht. */
+export function toSiteEntry(e: { siteUrl?: string | null; permissionLevel?: string | null }): SiteEntry {
+  const entry: SiteEntry = { siteUrl: e.siteUrl as string, permissionLevel: e.permissionLevel ?? null };
+  const pp = (e as { platformProperty?: { platform?: string | null; handle?: string | null } }).platformProperty;
+  if (pp || entry.siteUrl?.startsWith(PLATFORM_PREFIX)) {
+    entry.platform = pp?.platform ?? null;
+    entry.handle = pp?.handle ?? null;
+  }
+  return entry;
 }
 
 type SiteLister = (account: GscAccount) => Promise<SiteEntry[]>;
@@ -169,7 +186,7 @@ const defaultLister: SiteLister = async (account) => {
   const res = await clientFor(account).sites.list({});
   return (res.data.siteEntry ?? [])
     .filter((e) => Boolean(e.siteUrl))
-    .map((e) => ({ siteUrl: e.siteUrl as string, permissionLevel: e.permissionLevel ?? null }));
+    .map(toSiteEntry);
 };
 
 let siteLister: SiteLister = defaultLister;

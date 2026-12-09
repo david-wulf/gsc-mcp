@@ -32,6 +32,8 @@ import { imageAnalysis } from "./tools/image-analysis.js";
 import { searchAppearance } from "./tools/search-appearance.js";
 import { queryCount } from "./tools/query-count.js";
 import { brandedAnalysis } from "./tools/branded-analysis.js";
+import { genaiPerformance } from "./tools/genai-performance.js";
+import { GENAI_SURFACES } from "./analytics.js";
 // v2.3 image SEO tools — paired with the Image SEO post on suganthan.com.
 import { imageKeywordOverview } from "./tools/image-keyword-overview.js";
 import { imageSearchQuickWins } from "./tools/image-search-quick-wins.js";
@@ -50,7 +52,7 @@ import { imagePageAudit } from "./tools/image-page-audit.js";
 
 const server = new McpServer({
   name: "gsc-mcp",
-  version: "2.10.0",
+  version: "2.11.0",
 });
 
 // Property pro Aufruf: Jedes Tool, das eine GSC-Property abfragt, bekommt den
@@ -68,7 +70,7 @@ const SITE_URL_PARAM = z
     "GSC property for this call. Usually leave it out: if the call carries a page URL (url, a page filter, " +
     "url_contains with a host), the server picks the matching property itself. A short form is enough, e.g. " +
     "example.com/nl or example.org - the server maps it to the exact property (URL-prefix or sc-domain) one of " +
-    "the configured service accounts can see. Without any of this, the instance default (GSC_SITE_URL) applies. " +
+    "the configured service accounts can see. Platform properties (YouTube, Instagram, TikTok, X) take their exact sc-creator-profile: URL or a handle such as youtube:@channel (list_properties shows both). Without any of this, the instance default (GSC_SITE_URL) applies. " +
     "_meta.site_url names the property used."
   );
 const NO_PROPERTY_TOOLS = new Set([
@@ -375,9 +377,10 @@ server.registerTool(
         order_direction: z.string().default("descending").describe("Sort direction: ascending, descending"),
         data_state: z.enum(["all", "final"]).default("all").describe("all (default): includes fresh, not yet final days, matching the GSC dashboard. final: finalised data only."),
         surface: z.enum(SURFACES_EXT).default("web").describe("Surface to query: web (default), image, video, news, discover, googleNews, webMultimodal (Google Lens, Circle to Search, image uploads). Dimensions must be valid for the chosen surface."),
+        scope: z.enum(["overall", "generativeAi"]).default("overall").describe("overall (default): all performance. generativeAi: only clicks/impressions from AI Overviews, AI Mode and Discover's AI features (from 2026-05-18; surfaces web, webMultimodal, discover; dimensions page, country, device, date only; no position)."),
       },
   },
-  async ({ days, start_date, end_date, dimensions, filters, branded, devices, countries, row_limit, start_row, order_by, order_direction, data_state, surface }) => {
+  async ({ days, start_date, end_date, dimensions, filters, branded, devices, countries, row_limit, start_row, order_by, order_direction, data_state, surface, scope }) => {
       const results = await advancedSearchAnalytics({
         days,
         startDate: start_date,
@@ -393,8 +396,9 @@ server.registerTool(
         orderDirection: order_direction,
         searchType: surface,
         dataState: data_state,
+        scope,
       });
-      const wrapped = withMeta(results, "advanced_search_analytics", { days, start_date, end_date, dimensions, filters, branded, devices, countries, row_limit, start_row, order_by, order_direction, data_state, surface });
+      const wrapped = withMeta(results, "advanced_search_analytics", { days, start_date, end_date, dimensions, filters, branded, devices, countries, row_limit, start_row, order_by, order_direction, data_state, surface, scope });
       return {
         content: [{ type: "text", text: JSON.stringify(wrapped, null, 2) }],
       };
@@ -574,7 +578,7 @@ server.registerTool(
 server.registerTool(
   "list_properties",
   {
-    description: describe("list_properties", "List every Search Console property each configured service account can see (sites.list), with its permission level, in the order the accounts are tried. Shows client_email only, never key data. Use it when a property returns a permission error."),
+    description: describe("list_properties", "List every Search Console property each configured service account can see (sites.list), with its permission level, in the order the accounts are tried; platform properties (sc-creator-profile:, YouTube/Instagram/TikTok/X) also carry platform and handle. Shows client_email only, never key data. Use it when a property returns a permission error or to find a platform property's site_url."),
     inputSchema: {},
   },
   async () => {
@@ -711,6 +715,46 @@ server.registerTool(
         searchType: surface,
       });
       const wrapped = withMeta(results, "branded_analysis", { days, start_date, end_date, compare_previous, granularity, top_queries, url_contains, devices, countries, data_state, surface });
+      return {
+        content: [{ type: "text", text: JSON.stringify(wrapped, null, 2) }],
+      };
+    }
+);
+
+// 26. Generative AI performance (scope=generativeAi, API update 2026-12)
+server.registerTool(
+  "genai_performance",
+  {
+    description: describe("genai_performance", "Clicks, impressions and CTR from Google's generative AI features (AI Overviews, AI Mode, Discover's AI features) via the Search Analytics scope generativeAi - the same data as Search Console's generative AI performance reports, from 2026-05-18. Sets AI figures against the overall figures of the same surface and window (AI share of clicks and impressions), compares with the preceding window, and splits by page, country and device, with an optional day/week/month series. Surfaces: web, webMultimodal, discover. Google provides no query breakdown and no position for this scope. Works for platform properties (sc-creator-profile:) too."),
+    inputSchema: {
+        days: z.number().default(28).describe("Number of days to analyse, ending yesterday. Ignored when start_date/end_date are given."),
+        start_date: isoDateParam("First day of the window, YYYY-MM-DD (inclusive). Give together with end_date. AI data starts 2026-05-18."),
+        end_date: isoDateParam("Last day of the window, YYYY-MM-DD (inclusive). Give together with start_date."),
+        surface: z.enum(GENAI_SURFACES).default("web").describe("web (default: AI Overviews and AI Mode in Search), webMultimodal (Lens, Circle to Search), discover (Discover's AI features)"),
+        compare_previous: z.boolean().default(true).describe("Also compute the preceding window of the same length"),
+        granularity: z.enum(["none", "day", "week", "month"]).default("none").describe("Add a time series of AI vs overall per day, ISO week or calendar month"),
+        top_pages: z.number().int().min(0).max(500).default(20).describe("Top pages by AI clicks, each with its overall figures and AI share; 0 for none"),
+        url_contains: z.string().optional().describe("Only pages whose URL contains this string, e.g. /ratgeber/"),
+        devices: devicesParam,
+        countries: countriesParam,
+        data_state: z.enum(["all", "final"]).default("all").describe("all (default): includes fresh, not yet final days. final: finalised data only."),
+      },
+  },
+  async ({ days, start_date, end_date, surface, compare_previous, granularity, top_pages, url_contains, devices, countries, data_state }) => {
+      const results = await genaiPerformance({
+        days,
+        startDate: start_date,
+        endDate: end_date,
+        surface,
+        comparePrevious: compare_previous,
+        granularity,
+        topPages: top_pages,
+        urlContains: url_contains,
+        devices,
+        countries,
+        dataState: data_state,
+      });
+      const wrapped = withMeta(results, "genai_performance", { days, start_date, end_date, surface, compare_previous, granularity, top_pages, url_contains, devices, countries, data_state });
       return {
         content: [{ type: "text", text: JSON.stringify(wrapped, null, 2) }],
       };
@@ -930,7 +974,7 @@ async function main() {
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error("GSC MCP server v2.7.0 running on stdio (33 tools)");
+  console.error("GSC MCP server v2.11.0 running on stdio (37 tools)");
 }
 
 main().catch((error) => {

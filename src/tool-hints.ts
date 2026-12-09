@@ -45,6 +45,7 @@ export const TOOL_HINTS: Record<string, string> = {
   image_keyword_trends: "Typische Fragen: Wie haben sich Bild-Suchbegriffe gegenüber dem Vorzeitraum entwickelt? Image keyword trend.",
   image_impressions_no_clicks: "Typische Fragen: Bilder mit vielen Impressionen und kaum Klicks; wo das Vorschaubild nicht überzeugt. Image impressions without clicks.",
   image_content_decay: "Typische Fragen: Welche Seiten verlieren über Monate Besucher aus der Bildersuche? Image content decay.",
+  genai_performance: "Typische Fragen: Wie viele Klicks und Impressionen kommen aus AI Overviews, AI Mode oder den KI-Funktionen in Discover? Wie groß ist der KI-Anteil am Traffic, welche Seiten, Länder und Geräte profitieren, wie entwickelt er sich? Generative AI performance, AI Overviews clicks, AI share.",
   genai_conversation_queries: "Typische Fragen: Welche Suchanfragen stammen aus der KI-Suche (AI Mode, AI Overviews), etwa Rückfragen und Gesprächsfragmente? AI search queries.",
   image_page_audit: "Typische Fragen: Bilder auf eigenen Seiten auf SEO-Mängel prüfen: Alt-Texte, Dateinamen, Größen, Lazy Loading. Image SEO audit.",
 };
@@ -79,6 +80,7 @@ export const VISUAL_TOOLS: ReadonlySet<string> = new Set([
   "image_impressions_no_clicks",
   "image_content_decay",
   "genai_conversation_queries",
+  "genai_performance",
   "image_page_audit",
 ]);
 
